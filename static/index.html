@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini AI Assistant</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f6f9;
+            margin: 0;
+            height: 100vh;
+            display: flex;
+        }
+
+        /* Main application layout */
+        .app {
+            display: flex;
+            width: 100%;
+            height: 100vh;
+        }
+
+        /* Sidebar containing previous conversations */
+        .sidebar {
+            width: 260px;
+            background: #202938;
+            color: white;
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        .sidebar h2 {
+            font-size: 20px;
+            margin-top: 0;
+        }
+
+        .new-chat {
+            background: #4285f4;
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 8px;
+            width: 100%;
+            cursor: pointer;
+            margin-bottom: 20px;
+        }
+
+        .conversation-item {
+            padding: 12px;
+            margin-bottom: 8px;
+            border-radius: 8px;
+            cursor: pointer;
+            background: #344256;
+            font-size: 14px;
+            overflow-wrap: anywhere;
+        }
+
+        .conversation-item.active {
+            background: #4285f4;
+        }
+
+        /* Main chat area */
+        .main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            padding: 25px;
+            min-width: 0;
+        }
+
+        h1 {
+            color: #333;
+            margin-top: 0;
+        }
+
+        #chatHistory {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+            background: white;
+            border-radius: 12px;
+            margin-bottom: 15px;
+        }
+
+        /* Individual message bubbles */
+        .message {
+            padding: 12px 16px;
+            margin: 12px 0;
+            border-radius: 12px;
+            max-width: 80%;
+            overflow-wrap: anywhere;
+            line-height: 1.5;
+        }
+
+        .user-message {
+            background: #dceafe;
+            margin-left: auto;
+        }
+
+        .assistant-message {
+            background: #f1f3f4;
+            margin-right: auto;
+        }
+
+        /* Keep Markdown content readable */
+        .message pre {
+            overflow-x: auto;
+            background: #e5e7eb;
+            padding: 10px;
+            border-radius: 8px;
+        }
+
+        .message code {
+            overflow-wrap: anywhere;
+        }
+
+        .message p:first-child {
+            margin-top: 0;
+        }
+
+        .message p:last-child {
+            margin-bottom: 0;
+        }
+
+        /* Question input area */
+        .input-area {
+            display: flex;
+            gap: 10px;
+        }
+
+        textarea {
+            flex: 1;
+            height: 65px;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            font-size: 15px;
+            resize: none;
+        }
+
+        .send-button {
+            width: 110px;
+            background: #4285f4;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        @media (max-width: 650px) {
+            .sidebar {
+                width: 125px;
+                padding: 10px;
+            }
+
+            .main {
+                padding: 12px;
+            }
+
+            .message {
+                max-width: 95%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="app">
+
+        <!-- Sidebar for creating and selecting conversations -->
+        <aside class="sidebar">
+            <h2>Gemini AI</h2>
+
+            <button class="new-chat" onclick="createConversation()">
+                + New Chat
+            </button>
+
+            <div id="conversationList"></div>
+        </aside>
+
+        <!-- Main chat interface -->
+        <main class="main">
+
+            <h1>Gemini AI Assistant</h1>
+
+            <!-- Previous and current messages appear here -->
+            <div id="chatHistory">
+                <p>Loading conversations...</p>
+            </div>
+
+            <!-- User question input -->
+            <div class="input-area">
+                <textarea id="question" placeholder="Enter your question..."></textarea>
+
+                <button class="send-button" id="sendButton" onclick="askGemini()">
+                    Send
+                </button>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- Libraries for safe Markdown rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+
+    <script>
+
+        // Track the currently selected conversation.
+        let conversationId = null;
+
+        // Store conversation details retrieved from FastAPI.
+        let conversations = [];
+
+        // Get frequently used frontend elements.
+        const chatHistory = document.getElementById("chatHistory");
+        const conversationList = document.getElementById("conversationList");
+        const questionInput = document.getElementById("question");
+        const sendButton = document.getElementById("sendButton");
+
+
+        // Display a message as a user or assistant chat bubble.
+        function displayMessage(role, content) {
+            const messageDiv = document.createElement("div");
+
+            messageDiv.classList.add("message");
+
+            if (role === "user") {
+                messageDiv.classList.add("user-message");
+
+                // Use textContent for user input to avoid HTML injection.
+                messageDiv.textContent = content;
+
+            } else {
+                messageDiv.classList.add("assistant-message");
+
+                // Render assistant Markdown safely.
+                messageDiv.innerHTML = DOMPurify.sanitize(
+                    marked.parse(content || "")
+                );
+            }
+
+            chatHistory.appendChild(messageDiv);
+
+            // Automatically scroll to the latest message.
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+        }
+
+
+        // Load all saved conversations from MySQL through FastAPI.
+        async function loadConversations() {
+            const response = await fetch("/conversations");
+
+            if (!response.ok) {
+                throw new Error("Could not load conversations.");
+            }
+
+            conversations = await response.json();
+
+            // Rebuild the sidebar.
+            conversationList.innerHTML = "";
+
+            conversations.forEach(conversation => {
+                const item = document.createElement("div");
+
+                item.classList.add("conversation-item");
+
+                if (conversation.conversation_id === conversationId) {
+                    item.classList.add("active");
+                }
+
+                item.textContent = `Chat #${conversation.conversation_id}`;
+
+                // Open the selected conversation when clicked.
+                item.addEventListener("click", () => {
+                    openConversation(conversation.conversation_id);
+                });
+
+                conversationList.appendChild(item);
+            });
+        }
+
+
+        // Create a new conversation in MySQL.
+        async function createConversation() {
+            try {
+                sendButton.disabled = true;
+
+                const response = await fetch("/conversations", {
+                    method: "POST"
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.detail || "Could not create conversation.");
+                }
+
+                // Save the newly generated conversation ID.
+                conversationId = data.conversation_id;
+
+                // Clear the chat area for the new conversation.
+                chatHistory.innerHTML = "<p>New conversation started. Ask me anything!</p>";
+
+                questionInput.value = "";
+
+                // Refresh the sidebar and highlight the new conversation.
+                await loadConversations();
+
+            } catch (error) {
+                chatHistory.textContent = "Error: " + error.message;
+
+            } finally {
+                sendButton.disabled = false;
+            }
+        }
+
+
+        // Load the messages of a previously saved conversation.
+        async function openConversation(id) {
+            try {
+                conversationId = id;
+
+                chatHistory.textContent = "Loading chat history...";
+
+                // Fetch messages belonging to the selected conversation.
+                const response = await fetch(
+                    `/conversations/${id}/messages`
+                );
+
+                const messages = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(messages.detail || "Could not load messages.");
+                }
+
+                // Clear the loading message.
+                chatHistory.innerHTML = "";
+
+                if (messages.length === 0) {
+                    chatHistory.textContent = "Start a conversation!";
+                }
+
+                // Display every stored message in chronological order.
+                messages.forEach(message => {
+                    displayMessage(message.role, message.content);
+                });
+
+                // Highlight the currently selected conversation.
+                await loadConversations();
+
+            } catch (error) {
+                chatHistory.textContent = "Error: " + error.message;
+            }
+        }
+
+
+        // Send a new question to Gemini.
+        async function askGemini() {
+            const question = questionInput.value.trim();
+
+            if (!question) {
+                return;
+            }
+
+            if (conversationId === null) {
+                alert("Please start a conversation first.");
+                return;
+            }
+
+            sendButton.disabled = true;
+
+            // Display the user's question immediately.
+            displayMessage("user", question);
+
+            questionInput.value = "";
+
+            // Show a temporary loading message.
+            const loadingMessage = document.createElement("div");
+            loadingMessage.classList.add("message", "assistant-message");
+            loadingMessage.textContent = "Thinking...";
+
+            chatHistory.appendChild(loadingMessage);
+
+            try {
+                // Send the question with its conversation ID.
+                const response = await fetch(
+                    `/ask?conversation_id=${conversationId}`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            question: question
+                        })
+                    }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.detail || "Something went wrong.");
+                }
+
+                // Remove the loading indicator.
+                loadingMessage.remove();
+
+                // Display Gemini's response.
+                displayMessage("assistant", data.answer);
+
+                // Refresh the sidebar in case conversation details changed.
+                await loadConversations();
+
+            } catch (error) {
+                loadingMessage.textContent = "Error: " + error.message;
+
+            } finally {
+                sendButton.disabled = false;
+            }
+        }
+
+
+        // Allow Ctrl + Enter to send a question.
+        questionInput.addEventListener("keydown", function (event) {
+            if (event.key === "Enter" && event.ctrlKey) {
+                askGemini();
+            }
+        });
+
+
+        // Initialize the chatbot when the page loads.
+        async function initializeChatbot() {
+            try {
+                // First retrieve existing conversations.
+                await loadConversations();
+
+                if (conversations.length > 0) {
+                    // Open the most recently created conversation.
+                    await openConversation(conversations[0].conversation_id);
+                } else {
+                    // Create the first conversation if none exist.
+                    await createConversation();
+                }
+
+            } catch (error) {
+                chatHistory.textContent = "Could not initialize chatbot: " + error.message;
+            }
+        }
+
+        // Start the application.
+        initializeChatbot();
+
+    </script>
+
+</body>
+
+</html>
