@@ -8,6 +8,10 @@ This project integrates a Large Language Model (LLM) with a backend API and a re
 
 Unlike a basic chatbot that loses its conversation history when restarted, this application stores conversations and messages in MySQL, allowing users to revisit previous chats.
 
+## Application Screenshot
+
+![Gemini Chatbot Interface](screenshots/chatbot-ui.png)
+
 ## Features
 
 - **AI-powered responses:** Generate answers using the Google Gemini API.
